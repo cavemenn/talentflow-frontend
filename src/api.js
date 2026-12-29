@@ -1,0 +1,48 @@
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+
+async function request(path, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...options,
+      headers: {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...options.headers,
+      },
+    });
+  } catch {
+    throw new Error('Could not reach the server. Check that the backend is running and try again.');
+  }
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status}).`;
+    try {
+      const body = await response.json();
+      if (body.error) message = body.error;
+    } catch {
+      // Keep the status message when the server did not return JSON.
+    }
+    throw new Error(message);
+  }
+
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+function sendJson(method, data) {
+  return { method, body: JSON.stringify(data) };
+}
+
+export const api = {
+  getJobs: () => request('/api/jobs'),
+  createJob: (data) => request('/api/jobs', sendJson('POST', data)),
+  updateJob: (id, data) => request(`/api/jobs/${id}`, sendJson('PUT', data)),
+  getCandidates: () => request('/api/candidates'),
+  createCandidate: (data) => request('/api/candidates', sendJson('POST', data)),
+  updateCandidate: (id, data) => request(`/api/candidates/${id}`, sendJson('PUT', data)),
+  getApplications: () => request('/api/applications'),
+  createApplication: (candidateId, jobId) => request('/api/applications', sendJson('POST', {
+    candidate_id: Number(candidateId),
+    job_id: Number(jobId),
+  })),
+};
