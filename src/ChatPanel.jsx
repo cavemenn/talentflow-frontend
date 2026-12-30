@@ -3,22 +3,85 @@ import { api } from './api.js';
 
 const CONVERSATION_KEY = 'talentflow-conversation-id';
 
-function savedEvaluation(message) {
-  if (message.role !== 'tool' || message.name !== 'start_evaluation') return null;
+function parseToolResult(message) {
+  if (message.role !== 'tool') return null;
   try {
-    const value = JSON.parse(message.content);
-    if (value.error || !Array.isArray(value.matched_skills) || !Array.isArray(value.missing_skills)) return null;
-    return value;
+    return JSON.parse(message.content);
   } catch {
     return null;
   }
 }
 
-function visibleMessages(messages) {
-  return messages.filter((message) =>
-    (message.role === 'user' || message.role === 'assistant') &&
-    typeof message.content === 'string' && message.content.trim(),
-  );
+function isEvaluation(value) {
+  return value && !value.error && Array.isArray(value.matched_skills) && Array.isArray(value.missing_skills);
+}
+
+function toolCards(toolName, result) {
+  if (['list_candidates', 'find_candidates'].includes(toolName) && Array.isArray(result)) {
+    return { candidates: result };
+  }
+  if (['list_jobs', 'find_jobs'].includes(toolName) && Array.isArray(result)) {
+    return { jobs: result };
+  }
+  if (toolName === 'evaluate_named_pair' && result?.needs_selection) {
+    return { candidates: result.candidates || [], jobs: result.jobs || [] };
+  }
+  if (toolName === 'evaluate_named_pair' && isEvaluation(result)) {
+    return { evaluations: [result] };
+  }
+  if (toolName === 'start_evaluation' && isEvaluation(result)) {
+    return { evaluations: [result] };
+  }
+  if (toolName === 'evaluate_all_matches' && result) {
+    return {
+      evaluations: Array.isArray(result.evaluations) ? result.evaluations.filter(isEvaluation) : [],
+      failures: Array.isArray(result.failures) ? result.failures : [],
+    };
+  }
+  return null;
+}
+
+function assistantSummary(toolName, result, originalText) {
+  if (['list_candidates', 'find_candidates'].includes(toolName) && Array.isArray(result)) {
+    if (result.length === 0) return 'I couldn’t find any matching candidates.';
+    return toolName === 'list_candidates' ? 'Here are the candidates currently in the system:' : 'Here are the matching candidates:';
+  }
+  if (['list_jobs', 'find_jobs'].includes(toolName) && Array.isArray(result)) {
+    if (result.length === 0) return 'I couldn’t find any matching jobs.';
+    return toolName === 'list_jobs' ? 'Here are the available jobs:' : 'Here are the matching jobs:';
+  }
+  if (toolName === 'evaluate_named_pair' && isEvaluation(result)) {
+    return 'Here is the evaluation for this candidate and job:';
+  }
+  if (toolName === 'start_evaluation' && isEvaluation(result)) {
+    return 'Here is the evaluation for this candidate and job:';
+  }
+  if (toolName === 'evaluate_all_matches' && result) {
+    if (!result.evaluations?.length && result.failures?.length) return 'I couldn’t complete the candidate and job comparisons.';
+    return `I evaluated ${result.candidate_count} candidates against ${result.job_count} jobs. Results are below.`;
+  }
+  if (toolName === 'evaluate_named_pair' && result?.needs_selection) {
+    return originalText;
+  }
+  return originalText;
+}
+
+function chatItems(messages) {
+  return messages.flatMap((message, index) => {
+    if (message.role === 'user' && typeof message.content === 'string') {
+      return [{ role: 'user', content: message.content }];
+    }
+    if (message.role !== 'assistant' || typeof message.content !== 'string' || !message.content.trim()) return [];
+
+    const toolMessage = messages[index - 1];
+    const result = toolMessage?.role === 'tool' ? parseToolResult(toolMessage) : null;
+    const toolName = toolMessage?.role === 'tool' ? toolMessage.name : null;
+    return [{
+      role: 'assistant',
+      content: assistantSummary(toolName, result, message.content),
+      cards: toolCards(toolName, result),
+    }];
+  });
 }
 
 function formatSkills(skills) {
@@ -46,6 +109,61 @@ function EvaluationCard({ evaluation, candidateName, jobTitle }) {
   );
 }
 
+function CandidateResultCard({ candidate }) {
+  return (
+    <article className="record-card result-record-card">
+      <div className="record-top"><div><h4>{candidate.name}</h4><p className="record-sub">{candidate.email || 'No email listed'}</p></div><span className="record-sub">{candidate.years_experience ?? 0} years</span></div>
+      <p className="result-skills">{Array.isArray(candidate.skills) && candidate.skills.length ? candidate.skills.join(', ') : 'No skills listed'}</p>
+      {candidate.qualifications && <p className="result-detail">{candidate.qualifications}</p>}
+    </article>
+  );
+}
+
+function JobResultCard({ job }) {
+  return (
+    <article className="record-card result-record-card">
+      <div className="record-top"><div><h4>{job.title}</h4><p className="record-sub">Minimum {job.min_years ?? 0} years experience</p></div></div>
+      {job.description && <p className="result-detail">{job.description}</p>}
+      <p className="result-skills">{Array.isArray(job.required_skills) && job.required_skills.length ? job.required_skills.join(', ') : 'No required skills listed'}</p>
+    </article>
+  );
+}
+
+function MessageCards({ cards, candidateNames, jobNames }) {
+  if (!cards) return null;
+  return (
+    <div className="message-cards">
+      {(cards.candidates || cards.jobs) && <div className="tool-record-results">
+        {cards.candidates && <div className="result-group"><div className="list-heading"><strong>Candidates</strong><span>{cards.candidates.length} found</span></div>
+          {cards.candidates.length
+            ? cards.candidates.map((candidate) => <CandidateResultCard key={candidate.id} candidate={candidate} />)
+            : <p className="empty-state">No matching candidates found.</p>}
+        </div>}
+        {cards.jobs && <div className="result-group"><div className="list-heading"><strong>Jobs</strong><span>{cards.jobs.length} found</span></div>
+          {cards.jobs.length
+            ? cards.jobs.map((job) => <JobResultCard key={job.id} job={job} />)
+            : <p className="empty-state">No matching jobs found.</p>}
+        </div>}
+      </div>}
+
+      {cards.evaluations?.length > 0 && <div className="evaluation-list"><div className="list-heading"><strong>Evaluation results</strong><span>{cards.evaluations.length} pairs evaluated</span></div>
+        {cards.evaluations.map((evaluation, index) => <EvaluationCard
+          key={`${evaluation.candidate_id}-${evaluation.job_id}-${index}`}
+          evaluation={evaluation}
+          candidateName={candidateNames.get(String(evaluation.candidate_id)) || `Candidate #${evaluation.candidate_id}`}
+          jobTitle={jobNames.get(String(evaluation.job_id)) || `Job #${evaluation.job_id}`}
+        />)}
+      </div>}
+
+      {cards.failures?.length > 0 && <div className="bulk-failures" role="status"><strong>Some evaluations could not run</strong>
+        {cards.failures.map((failure, index) => <p key={`${failure.candidate_id}-${failure.job_id}-${index}`}>
+          {candidateNames.get(String(failure.candidate_id)) || `Candidate #${failure.candidate_id}`} · {jobNames.get(String(failure.job_id)) || `Job #${failure.job_id}`}: {failure.error}
+        </p>)}
+      </div>}
+    </div>
+  );
+}
+
 function ChatPanel({ candidates, jobs }) {
   const [conversationId, setConversationId] = useState(() => localStorage.getItem(CONVERSATION_KEY));
   const [messages, setMessages] = useState([]);
@@ -56,8 +174,7 @@ function ChatPanel({ candidates, jobs }) {
 
   const candidateNames = useMemo(() => new Map(candidates.map((candidate) => [String(candidate.id), candidate.name])), [candidates]);
   const jobNames = useMemo(() => new Map(jobs.map((job) => [String(job.id), job.title])), [jobs]);
-  const evaluations = messages.map(savedEvaluation).filter(Boolean);
-  const chatMessages = visibleMessages(messages);
+  const items = chatItems(messages);
 
   async function loadConversation(id) {
     setHistoryLoading(true);
@@ -126,22 +243,15 @@ function ChatPanel({ candidates, jobs }) {
 
       <div className="chat-window" aria-live="polite">
         {historyLoading && <div className="chat-status"><span className="spinner" /> Loading conversation…</div>}
-        {!historyLoading && !chatMessages.length && <div className="chat-empty"><span className="chat-empty-icon">✦</span><strong>How can I help?</strong><p>Ask me to find candidates, review a profile, or evaluate a candidate for a role.</p></div>}
-        {chatMessages.map((item, index) => <div className={`chat-message ${item.role}`} key={`${item.role}-${index}`}>
+        {!historyLoading && !items.length && <div className="chat-empty"><span className="chat-empty-icon">✦</span><strong>How can I help?</strong><p>Ask me to find candidates, review a profile, or evaluate a candidate for a role.</p></div>}
+        {items.map((item, index) => <div className={`chat-message ${item.role}`} key={`${item.role}-${index}`}>
           <span className="message-avatar" aria-hidden="true">{item.role === 'user' ? 'U' : 'TF'}</span>
-          <div className="message-content"><span className="message-author">{item.role === 'user' ? 'You' : 'TalentFlow'}</span><p>{item.content}</p></div>
+          <div className="message-content"><span className="message-author">{item.role === 'user' ? 'You' : 'TalentFlow'}</span><p>{item.content}</p>
+            {item.role === 'assistant' && <MessageCards cards={item.cards} candidateNames={candidateNames} jobNames={jobNames} />}
+          </div>
         </div>)}
         {thinking && <div className="chat-thinking"><span className="message-avatar assistant-avatar">TF</span><div><span className="message-author">TalentFlow</span><p>Thinking...</p></div></div>}
       </div>
-
-      {evaluations.length > 0 && <div className="evaluation-list"><div className="list-heading"><strong>Evaluations</strong><span>{evaluations.length} saved in this conversation</span></div>
-        {evaluations.map((evaluation, index) => <EvaluationCard
-          key={`${evaluation.candidate_id}-${evaluation.job_id}-${index}`}
-          evaluation={evaluation}
-          candidateName={candidateNames.get(String(evaluation.candidate_id)) || `Candidate #${evaluation.candidate_id}`}
-          jobTitle={jobNames.get(String(evaluation.job_id)) || `Job #${evaluation.job_id}`}
-        />)}
-      </div>}
 
       {error && <div className="chat-error" role="alert">{error}</div>}
       <form className="chat-compose" onSubmit={sendMessage}>
