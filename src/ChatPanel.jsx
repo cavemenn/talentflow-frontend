@@ -164,7 +164,7 @@ function MessageCards({ cards, candidateNames, jobNames }) {
   );
 }
 
-function ChatPanel({ candidates, jobs }) {
+function ChatPanel({ candidates, jobs, onChatReply }) {
   const [conversationId, setConversationId] = useState(() => localStorage.getItem(CONVERSATION_KEY));
   const [messages, setMessages] = useState([]);
   const [message, setMessage] = useState('');
@@ -231,6 +231,7 @@ function ChatPanel({ candidates, jobs }) {
       setError(requestError.message || 'The message could not be sent. Please try again.');
     } finally {
       setThinking(false);
+      if (onChatReply) await onChatReply();
     }
   }
 

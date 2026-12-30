@@ -7,6 +7,10 @@ const emptyCandidate = {
   name: '', email: '', skills: '', years_experience: '0',
   qualifications: '', experience: '', cv_text: '',
 };
+const emptyRecommendation = {
+  candidateId: '', jobId: '', skill_match_score: '0', matched_skills: '', missing_skills: '',
+  relevant_experience: '', recommendation_reason: '', customized_outreach_message: '',
+};
 
 function skillList(value) {
   return value.split(',').map((skill) => skill.trim()).filter(Boolean);
@@ -16,10 +20,24 @@ function displaySkills(skills) {
   return Array.isArray(skills) && skills.length ? skills.join(', ') : 'No skills added';
 }
 
+function formatStatus(status) {
+  return String(status || 'pending').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 function App() {
   const [jobs, setJobs] = useState([]);
   const [candidates, setCandidates] = useState([]);
   const [applications, setApplications] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
+  const [approvals, setApprovals] = useState([]);
+  const [recommendationsLoading, setRecommendationsLoading] = useState(true);
+  const [approvalsLoading, setApprovalsLoading] = useState(true);
+  const [recommendationsError, setRecommendationsError] = useState('');
+  const [approvalsError, setApprovalsError] = useState('');
+  const [approvalNotice, setApprovalNotice] = useState('');
+  const [decisionError, setDecisionError] = useState('');
+  const [confirmApprovalId, setConfirmApprovalId] = useState(null);
+  const [decidingActionId, setDecidingActionId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -30,6 +48,11 @@ function App() {
   const [editingJob, setEditingJob] = useState(null);
   const [editingCandidate, setEditingCandidate] = useState(null);
   const [applicationForm, setApplicationForm] = useState({ candidateId: '', jobId: '' });
+  const [recommendationForm, setRecommendationForm] = useState(emptyRecommendation);
+  const [recommendationSaving, setRecommendationSaving] = useState(false);
+  const [recommendationFormError, setRecommendationFormError] = useState('');
+  const [recommendationNotice, setRecommendationNotice] = useState('');
+  const [confirmReview, setConfirmReview] = useState(null);
 
   async function loadDashboard() {
     setLoading(true);
@@ -48,10 +71,114 @@ function App() {
     }
   }
 
-  useEffect(() => { loadDashboard(); }, []);
+  async function refreshReviewLists() {
+    setRecommendationsLoading(true);
+    setApprovalsLoading(true);
+    setRecommendationsError('');
+    setApprovalsError('');
+    const [recommendationResult, approvalResult] = await Promise.allSettled([
+      api.getRecommendations(),
+      api.getApprovals(),
+    ]);
+    if (recommendationResult.status === 'fulfilled') setRecommendations(recommendationResult.value);
+    else setRecommendationsError(recommendationResult.reason.message);
+    if (approvalResult.status === 'fulfilled') setApprovals(approvalResult.value);
+    else setApprovalsError(approvalResult.reason.message);
+    setRecommendationsLoading(false);
+    setApprovalsLoading(false);
+  }
+
+  useEffect(() => {
+    loadDashboard();
+    refreshReviewLists();
+  }, []);
 
   const jobNames = useMemo(() => new Map(jobs.map((job) => [String(job.id), job.title])), [jobs]);
   const candidateNames = useMemo(() => new Map(candidates.map((candidate) => [String(candidate.id), candidate.name])), [candidates]);
+  const pendingApprovals = approvals.filter((action) => action.status === 'pending');
+  const pendingOutreachIds = new Set(pendingApprovals.filter((action) => action.action_type === 'outreach_approval').map((action) => String(action.target_id)));
+
+  async function decideAction(action, decision) {
+    setDecidingActionId(String(action.id));
+    setDecisionError('');
+    setApprovalNotice('');
+    try {
+      const result = decision === 'approve'
+        ? await api.approveAction(action.id)
+        : await api.declineAction(action.id);
+      setApprovalNotice(result.message || `Action ${decision === 'approve' ? 'approved' : 'declined'}.`);
+      setConfirmApprovalId(null);
+      await refreshReviewLists();
+    } catch (error) {
+      setDecisionError(error.message);
+    } finally {
+      setDecidingActionId(null);
+    }
+  }
+
+  async function resolveApplicationReview(action, status) {
+    setDecidingActionId(String(action.id));
+    setDecisionError('');
+    setApprovalNotice('');
+    try {
+      const result = await api.resolveApplicationReview(action.id, status);
+      setApprovalNotice(result.message || `Application marked ${formatStatus(status)}.`);
+      setConfirmReview(null);
+      await Promise.all([loadDashboard(), refreshReviewLists()]);
+    } catch (error) {
+      setDecisionError(error.message);
+    } finally {
+      setDecidingActionId(null);
+    }
+  }
+
+  async function saveManualRecommendation(event) {
+    event.preventDefault();
+    setRecommendationFormError('');
+    const score = Number(recommendationForm.skill_match_score);
+    if (!recommendationForm.candidateId || !recommendationForm.jobId) {
+      setRecommendationFormError('Choose a candidate and a job.');
+      return;
+    }
+    if (!Number.isInteger(score) || score < 0 || score > 100) {
+      setRecommendationFormError('Score must be a whole number from 0 to 100.');
+      return;
+    }
+    setRecommendationSaving(true);
+    try {
+      await api.createRecommendation({
+        candidate_id: Number(recommendationForm.candidateId),
+        job_id: Number(recommendationForm.jobId),
+        skill_match_score: score,
+        matched_skills: skillList(recommendationForm.matched_skills),
+        missing_skills: skillList(recommendationForm.missing_skills),
+        relevant_experience: recommendationForm.relevant_experience.trim(),
+        recommendation_reason: recommendationForm.recommendation_reason.trim(),
+        customized_outreach_message: recommendationForm.customized_outreach_message.trim(),
+      });
+      setRecommendationForm(emptyRecommendation);
+      await refreshReviewLists();
+      setRecommendationNotice('Manual recommendation saved.');
+    } catch (error) {
+      setRecommendationFormError(error.message);
+    } finally {
+      setRecommendationSaving(false);
+    }
+  }
+
+  async function requestOutreachApproval(recommendation) {
+    setDecidingActionId(`outreach-${recommendation.id}`);
+    setDecisionError('');
+    try {
+      const result = await api.requestOutreachApproval(recommendation.id);
+      setApprovalNotice(result.message || 'Outreach approval requested.');
+      await refreshReviewLists();
+    } catch (error) {
+      setDecisionError(error.message);
+    } finally {
+      setDecidingActionId(null);
+    }
+  }
 
   function clearMessages() {
     setNotice('');
@@ -152,7 +279,7 @@ function App() {
       await api.createApplication(applicationForm.candidateId, applicationForm.jobId);
       setApplicationForm({ candidateId: '', jobId: '' });
       setNotice('Application added.');
-      await loadDashboard();
+      await Promise.all([loadDashboard(), refreshReviewLists()]);
     } catch (error) {
       setFormError(error.message);
     } finally {
@@ -258,7 +385,76 @@ function App() {
         {!loading && !applications.length && <p className="empty-state applications-empty">No applications yet. Choose a candidate and job above to link them.</p>}
         {!!applications.length && <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Job opening</th><th>Status</th><th>Created</th></tr></thead><tbody>{applications.map((application) => <tr key={application.id}><td>{candidateNames.get(String(application.candidate_id)) || `Candidate #${application.candidate_id}`}</td><td>{jobNames.get(String(application.job_id)) || `Job #${application.job_id}`}</td><td><span className="status-pill">{application.status || 'pending'}</span></td><td>{application.created_at ? new Date(application.created_at).toLocaleDateString() : '—'}</td></tr>)}</tbody></table></div>}
       </section>
-      <ChatPanel candidates={candidates} jobs={jobs} />
+
+      <section className="panel review-panel">
+        <div className="panel-heading"><div><span className="section-icon icon-purple">✦</span><div><h3>Recommendations</h3><p>AI evaluations and recommendations added by the recruiter.</p></div></div><span className="count-pill">{recommendations.length}</span></div>
+        {recommendationNotice && <div className="review-success" role="status">{recommendationNotice}</div>}
+        <details className="record-form recommendation-form">
+          <summary><strong>+ Add a manual recommendation</strong></summary>
+          <form onSubmit={saveManualRecommendation}>
+            <div className="form-row">
+              <label>Candidate<select value={recommendationForm.candidateId} onChange={(event) => setRecommendationForm({ ...recommendationForm, candidateId: event.target.value })}><option value="">Choose a candidate</option>{candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</select></label>
+              <label>Job opening<select value={recommendationForm.jobId} onChange={(event) => setRecommendationForm({ ...recommendationForm, jobId: event.target.value })}><option value="">Choose a job</option>{jobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></label>
+            </div>
+            <label>Skill match score (0–100)<input type="number" min="0" max="100" step="1" value={recommendationForm.skill_match_score} onChange={(event) => setRecommendationForm({ ...recommendationForm, skill_match_score: event.target.value })} /></label>
+            <div className="form-row">
+              <label>Matched skills <span className="hint">comma separated</span><input value={recommendationForm.matched_skills} onChange={(event) => setRecommendationForm({ ...recommendationForm, matched_skills: event.target.value })} /></label>
+              <label>Missing skills <span className="hint">comma separated</span><input value={recommendationForm.missing_skills} onChange={(event) => setRecommendationForm({ ...recommendationForm, missing_skills: event.target.value })} /></label>
+            </div>
+            <label>Relevant experience<textarea rows="2" value={recommendationForm.relevant_experience} onChange={(event) => setRecommendationForm({ ...recommendationForm, relevant_experience: event.target.value })} /></label>
+            <label>Recommendation reason<textarea rows="2" value={recommendationForm.recommendation_reason} onChange={(event) => setRecommendationForm({ ...recommendationForm, recommendation_reason: event.target.value })} /></label>
+            <label>Outreach message<textarea rows="3" value={recommendationForm.customized_outreach_message} onChange={(event) => setRecommendationForm({ ...recommendationForm, customized_outreach_message: event.target.value })} /></label>
+            {recommendationFormError && <p className="form-inline-error" role="alert">{recommendationFormError}</p>}
+            <button className="button button-primary form-submit" disabled={recommendationSaving || !candidates.length || !jobs.length}>{recommendationSaving ? 'Saving…' : 'Save recommendation'}</button>
+          </form>
+        </details>
+        {recommendationsLoading && <div className="loading-line"><span className="spinner" /> Loading recommendations…</div>}
+        {recommendationsError && <div className="review-error" role="alert">Could not load recommendations: {recommendationsError}<button className="text-button" onClick={refreshReviewLists}>Try again</button></div>}
+        {!recommendationsLoading && !recommendationsError && !recommendations.length && <p className="empty-state">No saved recommendations yet.</p>}
+        {!recommendationsLoading && recommendations.map((recommendation) => <article className="recommendation-card" key={recommendation.id}>
+          <div className="recommendation-top"><div><h4>{candidateNames.get(String(recommendation.candidate_id)) || `Candidate #${recommendation.candidate_id}`}</h4><p className="record-sub">For {jobNames.get(String(recommendation.job_id)) || `Job #${recommendation.job_id}`}</p></div><div className="recommendation-badges"><span className="score-badge"><strong>{recommendation.skill_match_score}%</strong><span>skill match</span></span><span className={`approval-state ${recommendation.outreach_approved ? 'approved' : 'not-approved'}`}>{recommendation.outreach_approved ? 'Outreach approved' : 'Outreach not approved'}</span></div></div>
+          <div className="recommendation-skills"><div><span className="evaluation-label">Matched skills</span><p>{displaySkills(recommendation.matched_skills)}</p></div><div><span className="evaluation-label">Missing skills</span><p>{displaySkills(recommendation.missing_skills)}</p></div></div>
+          <div className="recommendation-detail"><span className="evaluation-label">Recommendation reason</span><p>{recommendation.recommendation_reason || 'No reason provided.'}</p></div>
+          <div className="recommendation-detail"><span className="evaluation-label">Relevant experience</span><p>{recommendation.relevant_experience || 'No experience details provided.'}</p></div>
+          <div className="recommendation-outreach"><span className="evaluation-label">Outreach message</span><p>{recommendation.customized_outreach_message || 'No outreach message.'}</p></div>
+          {!recommendation.outreach_approved && <div className="recommendation-request"><button className="button button-quiet" onClick={() => requestOutreachApproval(recommendation)} disabled={decidingActionId !== null || pendingOutreachIds.has(String(recommendation.id))}>{decidingActionId === `outreach-${recommendation.id}` ? 'Requesting…' : pendingOutreachIds.has(String(recommendation.id)) ? 'Approval requested' : 'Request outreach approval'}</button></div>}
+        </article>)}
+      </section>
+
+      <section className="panel review-panel">
+        <div className="panel-heading"><div><span className="section-icon icon-green">✓</span><div><h3>Pending Approvals</h3><p>Review proposed changes before they take effect.</p></div></div><span className="count-pill">{pendingApprovals.length}</span></div>
+        {approvalNotice && <div className="review-success" role="status">{approvalNotice}</div>}
+        {decisionError && <div className="review-error" role="alert">{decisionError}</div>}
+        {approvalsLoading && <div className="loading-line"><span className="spinner" /> Loading pending approvals…</div>}
+        {approvalsError && <div className="review-error" role="alert">Could not load pending approvals: {approvalsError}<button className="text-button" onClick={refreshReviewLists}>Try again</button></div>}
+        {!approvalsLoading && !approvalsError && !pendingApprovals.length && <p className="empty-state">There are no pending approvals.</p>}
+        {!approvalsLoading && pendingApprovals.map((action) => {
+          const target = action.target || {};
+          const isOutreach = action.action_type === 'outreach_approval';
+          const isApplicationReview = action.action_type === 'application_review';
+          const candidateId = target.candidate_id;
+          const jobId = target.job_id;
+          const candidateName = candidateNames.get(String(candidateId)) || `Candidate #${candidateId || 'unknown'}`;
+          const jobTitle = jobNames.get(String(jobId)) || `Job #${jobId || 'unknown'}`;
+          const isDeciding = decidingActionId === String(action.id);
+          return <article className="approval-card" key={action.id}>
+            <div className="approval-card-heading"><div><span className="approval-type">{isOutreach ? 'Outreach approval' : isApplicationReview ? 'Application review' : 'Application status change'}</span><h4>{candidateName} <span>·</span> {jobTitle}</h4></div><span className="approval-state pending">Pending</span></div>
+            {isOutreach
+              ? <p className="approval-explanation">Approving will mark this outreach as approved. It will not send the message.</p>
+              : isApplicationReview
+                ? <p className="approval-explanation">Choose the application outcome. The current status is <strong>{formatStatus(target.status)}</strong>.</p>
+                : <p className="approval-explanation">Approving will change this application from <strong>{formatStatus(target.status)}</strong> to <strong>{formatStatus(action.requested_status)}</strong>.</p>}
+            {isOutreach && target.customized_outreach_message && <div className="recommendation-outreach"><span className="evaluation-label">Message awaiting approval</span><p>{target.customized_outreach_message}</p></div>}
+            {isApplicationReview && confirmReview?.id === String(action.id) && <div className="approval-confirm" role="group" aria-label="Confirm application decision"><p>Are you sure you want to mark this application <strong>{formatStatus(confirmReview.status)}</strong>?</p><button className={`button ${confirmReview.status === 'rejected' ? 'button-danger' : 'button-primary'}`} onClick={() => resolveApplicationReview(action, confirmReview.status)} disabled={decidingActionId !== null}>{isDeciding ? 'Saving…' : 'Confirm outcome'}</button><button className="button button-quiet" onClick={() => setConfirmReview(null)} disabled={isDeciding}>Cancel</button></div>}
+            {confirmApprovalId === String(action.id) && <div className="approval-confirm" role="group" aria-label="Confirm approval"><p>Are you sure you want to approve this change?</p><button className="button button-primary" onClick={() => decideAction(action, 'approve')} disabled={decidingActionId !== null}>{isDeciding ? 'Approving…' : 'Confirm approval'}</button><button className="button button-quiet" onClick={() => setConfirmApprovalId(null)} disabled={isDeciding}>Cancel</button></div>}
+            {isApplicationReview
+              ? <div className="approval-actions"><button className="button button-primary" onClick={() => setConfirmReview({ id: String(action.id), status: 'selected_for_interview' })} disabled={decidingActionId !== null || confirmReview !== null || confirmApprovalId !== null}>Select for interview</button><button className="button button-danger" onClick={() => setConfirmReview({ id: String(action.id), status: 'rejected' })} disabled={decidingActionId !== null || confirmReview !== null || confirmApprovalId !== null}>Reject</button></div>
+              : <div className="approval-actions"><button className="button button-primary" onClick={() => setConfirmApprovalId(String(action.id))} disabled={decidingActionId !== null || confirmApprovalId !== null || confirmReview !== null}>{isDeciding ? 'Approving…' : 'Approve'}</button><button className="button button-quiet" onClick={() => decideAction(action, 'decline')} disabled={decidingActionId !== null || confirmApprovalId !== null || confirmReview !== null}>{isDeciding ? 'Working…' : 'Decline'}</button></div>}
+          </article>;
+        })}
+      </section>
+
+      <ChatPanel candidates={candidates} jobs={jobs} onChatReply={refreshReviewLists} />
       <footer>TalentFlow <span>·</span> Recruiting workspace</footer>
     </main>
   );

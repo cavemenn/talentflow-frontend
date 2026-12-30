@@ -47,6 +47,15 @@ export const api = {
     job_id: Number(jobId),
   })),
   getConversation: (conversationId) => request(`/api/conversations/${conversationId}`),
+  getRecommendations: () => request('/api/recommendations'),
+  createRecommendation: (data) => request('/api/recommendations', sendJson('POST', data)),
+  getApprovals: () => request('/approvals'),
+  requestOutreachApproval: (recommendationId) => request('/approvals/outreach', sendJson('POST', {
+    recommendation_id: Number(recommendationId),
+  })),
+  approveAction: (id) => request(`/approvals/${id}/approve`, { method: 'POST' }),
+  declineAction: (id) => request(`/approvals/${id}/decline`, { method: 'POST' }),
+  resolveApplicationReview: (id, status) => request(`/approvals/${id}/resolve`, sendJson('POST', { status })),
   sendChat: (conversationId, message) => request('/chat', sendJson('POST', conversationId
     ? { conversationId, message }
     : { message })),
