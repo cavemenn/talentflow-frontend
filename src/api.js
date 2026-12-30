@@ -45,4 +45,8 @@ export const api = {
     candidate_id: Number(candidateId),
     job_id: Number(jobId),
   })),
+  getConversation: (conversationId) => request(`/api/conversations/${conversationId}`),
+  sendChat: (conversationId, message) => request('/chat', sendJson('POST', conversationId
+    ? { conversationId, message }
+    : { message })),
 };

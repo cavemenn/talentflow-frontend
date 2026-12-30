@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
+import ChatPanel from './ChatPanel.jsx';
 
 const emptyJob = { title: '', description: '', required_skills: '', min_years: '0' };
 const emptyCandidate = {
@@ -257,6 +258,7 @@ function App() {
         {!loading && !applications.length && <p className="empty-state applications-empty">No applications yet. Choose a candidate and job above to link them.</p>}
         {!!applications.length && <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Job opening</th><th>Status</th><th>Created</th></tr></thead><tbody>{applications.map((application) => <tr key={application.id}><td>{candidateNames.get(String(application.candidate_id)) || `Candidate #${application.candidate_id}`}</td><td>{jobNames.get(String(application.job_id)) || `Job #${application.job_id}`}</td><td><span className="status-pill">{application.status || 'pending'}</span></td><td>{application.created_at ? new Date(application.created_at).toLocaleDateString() : '—'}</td></tr>)}</tbody></table></div>}
       </section>
+      <ChatPanel candidates={candidates} jobs={jobs} />
       <footer>TalentFlow <span>·</span> Recruiting workspace</footer>
     </main>
   );
