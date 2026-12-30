@@ -18,7 +18,8 @@ async function request(path, options = {}) {
     let message = `Request failed (${response.status}).`;
     try {
       const body = await response.json();
-      if (body.error) message = body.error;
+      if (typeof body.reply === 'string' && body.reply.trim()) message = body.reply;
+      else if (typeof body.error === 'string' && body.error.trim()) message = body.error;
     } catch {
       // Keep the status message when the server did not return JSON.
     }

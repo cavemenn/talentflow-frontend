@@ -128,7 +128,7 @@ function ChatPanel({ candidates, jobs }) {
         {historyLoading && <div className="chat-status"><span className="spinner" /> Loading conversation…</div>}
         {!historyLoading && !chatMessages.length && <div className="chat-empty"><span className="chat-empty-icon">✦</span><strong>How can I help?</strong><p>Ask me to find candidates, review a profile, or evaluate a candidate for a role.</p></div>}
         {chatMessages.map((item, index) => <div className={`chat-message ${item.role}`} key={`${item.role}-${index}`}>
-          <span className="message-avatar">{item.role === 'user' ? 'You' : 'TF'}</span>
+          <span className="message-avatar" aria-hidden="true">{item.role === 'user' ? 'U' : 'TF'}</span>
           <div className="message-content"><span className="message-author">{item.role === 'user' ? 'You' : 'TalentFlow'}</span><p>{item.content}</p></div>
         </div>)}
         {thinking && <div className="chat-thinking"><span className="message-avatar assistant-avatar">TF</span><div><span className="message-author">TalentFlow</span><p>Thinking...</p></div></div>}
