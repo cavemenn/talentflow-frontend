@@ -8,6 +8,7 @@ function CandidatesPage({ candidates, loading, error, onRefresh }) {
   const [form, setForm] = useState(blankCandidate);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -45,6 +46,27 @@ function CandidatesPage({ candidates, loading, error, onRefresh }) {
     }
   }
 
+  async function deleteCandidate(candidate) {
+    const confirmed = window.confirm(`Delete ${candidate.name}? Their applications, recommendations, and related pending approvals will also be removed.`);
+    if (!confirmed) return;
+    setDeletingId(String(candidate.id));
+    setFormError('');
+    setNotice('');
+    try {
+      await api.deleteCandidate(candidate.id);
+      if (String(editingId) === String(candidate.id)) {
+        setEditingId(null);
+        setForm(blankCandidate);
+      }
+      setNotice(`${candidate.name} was deleted.`);
+      await onRefresh();
+    } catch (deleteError) {
+      setFormError(deleteError.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <div className="page-content">
       <header className="page-title-row"><div><p className="eyebrow">PEOPLE</p><h1>Candidates</h1><p className="page-subtitle">Add candidate profiles and keep their details current.</p></div><span className="count-pill large-count">{candidates.length} candidates</span></header>
@@ -63,7 +85,7 @@ function CandidatesPage({ candidates, loading, error, onRefresh }) {
       <section className="panel page-list-panel"><div className="panel-heading"><div><div><h3>Candidate directory</h3><p>Profiles available to your recruitment assistant.</p></div></div><span className="count-pill">{candidates.length}</span></div>
         {loading && <p className="loading-line"><span className="spinner" /> Loading candidates…</p>}
         {!loading && !error && !candidates.length && <p className="empty-state">No candidates yet. Add the first profile above.</p>}
-        <div className="record-grid">{candidates.map((candidate) => <article className="record-card" key={candidate.id}><div className="record-top"><div className="candidate-identity"><span className="avatar">{candidate.name?.trim().charAt(0).toUpperCase() || '?'}</span><div><h4>{candidate.name}</h4><p className="record-sub">{candidate.email}</p></div></div><button className="edit-button" onClick={() => editCandidate(candidate)}>Edit</button></div><div className="candidate-meta"><span>{candidate.years_experience ?? 0} years experience</span>{candidate.qualifications && <span>{candidate.qualifications}</span>}</div><p className="candidate-skills">{displaySkills(candidate.skills)}</p></article>)}</div>
+        <div className="record-grid">{candidates.map((candidate) => <article className="record-card" key={candidate.id}><div className="record-top"><div className="candidate-identity"><span className="avatar">{candidate.name?.trim().charAt(0).toUpperCase() || '?'}</span><div><h4>{candidate.name}</h4><p className="record-sub">{candidate.email}</p></div></div><div className="record-actions"><button className="edit-button" onClick={() => editCandidate(candidate)} disabled={deletingId !== null}>Edit</button><button className="delete-button" onClick={() => deleteCandidate(candidate)} disabled={deletingId !== null} aria-label={`Delete ${candidate.name}`}>{deletingId === String(candidate.id) ? 'Deleting…' : 'Delete'}</button></div></div><div className="candidate-meta"><span>{candidate.years_experience ?? 0} years experience</span>{candidate.qualifications && <span>{candidate.qualifications}</span>}</div><p className="candidate-skills">{displaySkills(candidate.skills)}</p></article>)}</div>
       </section>
     </div>
   );

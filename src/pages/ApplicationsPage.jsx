@@ -5,6 +5,7 @@ function ApplicationsPage({ applications, candidates, jobs, loading, error, onRe
   const [candidateId, setCandidateId] = useState('');
   const [jobId, setJobId] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [message, setMessage] = useState('');
   const [formError, setFormError] = useState('');
   const candidateNames = new Map(candidates.map((candidate) => [String(candidate.id), candidate.name]));
@@ -29,6 +30,24 @@ function ApplicationsPage({ applications, candidates, jobs, loading, error, onRe
     }
   }
 
+  async function deleteApplication(application) {
+    const candidateName = candidateNames.get(String(application.candidate_id)) || `Candidate #${application.candidate_id}`;
+    const jobTitle = jobNames.get(String(application.job_id)) || `Job #${application.job_id}`;
+    if (!window.confirm(`Delete the application for ${candidateName} and ${jobTitle}? Any pending status or review approvals will also be removed.`)) return;
+    setDeletingId(String(application.id));
+    setFormError('');
+    setMessage('');
+    try {
+      await api.deleteApplication(application.id);
+      setMessage('Application deleted.');
+      await onRefresh();
+    } catch (deleteError) {
+      setFormError(deleteError.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <div className="page-content">
       <header className="page-title-row"><div><p className="eyebrow">PIPELINE</p><h1>Applications</h1><p className="page-subtitle">Link candidates to roles and track recruiter decisions.</p></div><span className="count-pill large-count">{applications.length} applications</span></header>
@@ -41,7 +60,7 @@ function ApplicationsPage({ applications, candidates, jobs, loading, error, onRe
       <section className="panel page-list-panel"><div className="panel-heading"><div><div><h3>Application list</h3><p>Application outcomes are decided from Pending approvals.</p></div></div><span className="count-pill">{applications.length}</span></div>
         {loading && <p className="loading-line"><span className="spinner" /> Loading applications…</p>}
         {!loading && !error && !applications.length && <p className="empty-state">No applications yet. Link a candidate to a job above.</p>}
-        {!!applications.length && <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Job opening</th><th>Status</th><th>Created</th></tr></thead><tbody>{applications.map((application) => <tr key={application.id}><td>{candidateNames.get(String(application.candidate_id)) || `Candidate #${application.candidate_id}`}</td><td>{jobNames.get(String(application.job_id)) || `Job #${application.job_id}`}</td><td><span className={`status-pill status-${application.status || 'pending'}`}>{String(application.status || 'pending').replaceAll('_', ' ')}</span></td><td>{application.created_at ? new Date(application.created_at).toLocaleDateString() : '—'}</td></tr>)}</tbody></table></div>}
+        {!!applications.length && <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Job opening</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{applications.map((application) => <tr key={application.id}><td>{candidateNames.get(String(application.candidate_id)) || `Candidate #${application.candidate_id}`}</td><td>{jobNames.get(String(application.job_id)) || `Job #${application.job_id}`}</td><td><span className={`status-pill status-${application.status || 'pending'}`}>{String(application.status || 'pending').replaceAll('_', ' ')}</span></td><td>{application.created_at ? new Date(application.created_at).toLocaleDateString() : '—'}</td><td><button className="delete-button" onClick={() => deleteApplication(application)} disabled={deletingId !== null} aria-label={`Delete application for ${candidateNames.get(String(application.candidate_id)) || `candidate ${application.candidate_id}`}`}>{deletingId === String(application.id) ? 'Deleting…' : 'Delete'}</button></td></tr>)}</tbody></table></div>}
       </section>
     </div>
   );

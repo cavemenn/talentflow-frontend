@@ -7,6 +7,7 @@ const blankRecommendation = { candidateId: '', jobId: '', skill_match_score: '0'
 function RecommendationsPage({ recommendations, candidates, jobs, pendingApprovals, loading, error, onRefresh }) {
   const [form, setForm] = useState(blankRecommendation);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [workingId, setWorkingId] = useState(null);
   const [formError, setFormError] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -56,6 +57,24 @@ function RecommendationsPage({ recommendations, candidates, jobs, pendingApprova
     }
   }
 
+  async function deleteRecommendation(recommendation) {
+    const candidateName = candidateNames.get(String(recommendation.candidate_id)) || `Candidate #${recommendation.candidate_id}`;
+    const jobTitle = jobNames.get(String(recommendation.job_id)) || `Job #${recommendation.job_id}`;
+    if (!window.confirm(`Delete the recommendation for ${candidateName} and ${jobTitle}? Any pending outreach approval will also be removed.`)) return;
+    setDeletingId(String(recommendation.id));
+    setErrorMessage('');
+    setNotice('');
+    try {
+      await api.deleteRecommendation(recommendation.id);
+      setNotice('Recommendation deleted.');
+      await onRefresh();
+    } catch (deleteError) {
+      setErrorMessage(deleteError.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <div className="page-content">
       <header className="page-title-row"><div><p className="eyebrow">MATCH QUALITY</p><h1>Recommendations</h1><p className="page-subtitle">Review saved AI evaluations and recruiter-entered recommendations.</p></div><span className="count-pill large-count">{recommendations.length} saved</span></header>
@@ -79,7 +98,7 @@ function RecommendationsPage({ recommendations, candidates, jobs, pendingApprova
           <div className="recommendation-top"><div><h4>{candidateNames.get(String(recommendation.candidate_id)) || `Candidate #${recommendation.candidate_id}`}</h4><p className="record-sub">For {jobNames.get(String(recommendation.job_id)) || `Job #${recommendation.job_id}`}</p></div><div className="recommendation-badges"><span className="score-badge"><strong>{recommendation.skill_match_score}%</strong><span>skill match</span></span><span className={`approval-state ${recommendation.outreach_approved ? 'approved' : 'not-approved'}`}>{recommendation.outreach_approved ? 'Outreach approved' : 'Outreach not approved'}</span></div></div>
           <div className="recommendation-skills"><div><span className="evaluation-label">Matched skills</span><p>{displaySkills(recommendation.matched_skills)}</p></div><div><span className="evaluation-label">Missing skills</span><p>{displaySkills(recommendation.missing_skills)}</p></div></div>
           <div className="recommendation-detail"><span className="evaluation-label">Recommendation reason</span><p>{recommendation.recommendation_reason || 'No reason provided.'}</p></div><div className="recommendation-detail"><span className="evaluation-label">Relevant experience</span><p>{recommendation.relevant_experience || 'No experience details provided.'}</p></div><div className="recommendation-outreach"><span className="evaluation-label">Outreach message</span><p>{recommendation.customized_outreach_message || 'No outreach message.'}</p></div>
-          {!recommendation.outreach_approved && <div className="recommendation-request"><button className="button button-quiet" onClick={() => requestOutreach(recommendation)} disabled={workingId !== null || pendingOutreachIds.has(String(recommendation.id))}>{workingId === String(recommendation.id) ? 'Requesting…' : pendingOutreachIds.has(String(recommendation.id)) ? 'Approval requested' : 'Request outreach approval'}</button></div>}
+          <div className="recommendation-actions">{!recommendation.outreach_approved && <button className="button button-quiet" onClick={() => requestOutreach(recommendation)} disabled={workingId !== null || deletingId !== null || pendingOutreachIds.has(String(recommendation.id))}>{workingId === String(recommendation.id) ? 'Requesting…' : pendingOutreachIds.has(String(recommendation.id)) ? 'Approval requested' : 'Request outreach approval'}</button>}<button className="delete-button" onClick={() => deleteRecommendation(recommendation)} disabled={workingId !== null || deletingId !== null}>{deletingId === String(recommendation.id) ? 'Deleting…' : 'Delete recommendation'}</button></div>
         </article>)}
       </section>
     </div>

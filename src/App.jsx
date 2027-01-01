@@ -84,6 +84,10 @@ function App() {
     await Promise.all([loadCore(), refreshReviewLists()]);
   }
 
+  async function refreshCascadeData() {
+    await Promise.all([loadCore(), refreshReviewLists()]);
+  }
+
   async function refreshApprovalData() {
     await Promise.all([loadCore(), refreshReviewLists()]);
   }
@@ -104,8 +108,8 @@ function App() {
           conversationRefreshKey={conversationRefreshKey}
           onChatReply={handleChatReply}
         />} />
-        <Route path="/candidates" element={<CandidatesPage candidates={candidates} loading={coreLoading} error={coreError} onRefresh={loadCore} />} />
-        <Route path="/jobs" element={<JobsPage jobs={jobs} loading={coreLoading} error={coreError} onRefresh={loadCore} />} />
+        <Route path="/candidates" element={<CandidatesPage candidates={candidates} loading={coreLoading} error={coreError} onRefresh={refreshCascadeData} />} />
+        <Route path="/jobs" element={<JobsPage jobs={jobs} loading={coreLoading} error={coreError} onRefresh={refreshCascadeData} />} />
         <Route path="/applications" element={<ApplicationsPage applications={applications} candidates={candidates} jobs={jobs} loading={coreLoading} error={coreError} onRefresh={refreshApplicationData} />} />
         <Route path="/recommendations" element={<RecommendationsPage recommendations={recommendations} candidates={candidates} jobs={jobs} pendingApprovals={pendingApprovals} loading={recommendationsLoading} error={recommendationsError} onRefresh={refreshReviewLists} />} />
         <Route path="/approvals" element={<ApprovalsPage approvals={approvals} candidates={candidates} jobs={jobs} loading={approvalsLoading} error={approvalsError} onRefresh={refreshApprovalData} />} />

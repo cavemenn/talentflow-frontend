@@ -8,6 +8,7 @@ function JobsPage({ jobs, loading, error, onRefresh }) {
   const [form, setForm] = useState(blankJob);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -40,6 +41,27 @@ function JobsPage({ jobs, loading, error, onRefresh }) {
     }
   }
 
+  async function deleteJob(job) {
+    const confirmed = window.confirm(`Delete ${job.title}? Its applications, recommendations, and related pending approvals will also be removed.`);
+    if (!confirmed) return;
+    setDeletingId(String(job.id));
+    setFormError('');
+    setNotice('');
+    try {
+      await api.deleteJob(job.id);
+      if (String(editingId) === String(job.id)) {
+        setEditingId(null);
+        setForm(blankJob);
+      }
+      setNotice(`${job.title} was deleted.`);
+      await onRefresh();
+    } catch (deleteError) {
+      setFormError(deleteError.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <div className="page-content">
       <header className="page-title-row"><div><p className="eyebrow">HIRING</p><h1>Job openings</h1><p className="page-subtitle">Create and maintain the roles you’re hiring for.</p></div><span className="count-pill large-count">{jobs.length} open roles</span></header>
@@ -51,7 +73,7 @@ function JobsPage({ jobs, loading, error, onRefresh }) {
       <section className="panel page-list-panel"><div className="panel-heading"><div><div><h3>Open roles</h3><p>Requirements used during candidate matching.</p></div></div><span className="count-pill">{jobs.length}</span></div>
         {loading && <p className="loading-line"><span className="spinner" /> Loading jobs…</p>}
         {!loading && !error && !jobs.length && <p className="empty-state">No jobs yet. Add the first role above.</p>}
-        <div className="record-grid">{jobs.map((job) => <article className="record-card" key={job.id}><div className="record-top"><div><h4>{job.title}</h4><p className="record-sub">{job.min_years ?? 0}+ years experience</p></div><button className="edit-button" onClick={() => editJob(job)}>Edit</button></div><p className="record-description">{job.description}</p><div className="chips">{job.required_skills?.length ? job.required_skills.map((skill) => <span className="chip" key={skill}>{skill}</span>) : <span className="muted">No required skills listed</span>}</div></article>)}</div>
+        <div className="record-grid">{jobs.map((job) => <article className="record-card" key={job.id}><div className="record-top"><div><h4>{job.title}</h4><p className="record-sub">{job.min_years ?? 0}+ years experience</p></div><div className="record-actions"><button className="edit-button" onClick={() => editJob(job)} disabled={deletingId !== null}>Edit</button><button className="delete-button" onClick={() => deleteJob(job)} disabled={deletingId !== null} aria-label={`Delete ${job.title}`}>{deletingId === String(job.id) ? 'Deleting…' : 'Delete'}</button></div></div><p className="record-description">{job.description}</p><div className="chips">{job.required_skills?.length ? job.required_skills.map((skill) => <span className="chip" key={skill}>{skill}</span>) : <span className="muted">No required skills listed</span>}</div></article>)}</div>
       </section>
     </div>
   );
