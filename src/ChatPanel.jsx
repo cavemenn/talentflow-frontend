@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
 
-const CONVERSATION_KEY = 'talentflow-conversation-id';
-
 function parseToolResult(message) {
   if (message.role !== 'tool') return null;
   try {
@@ -94,7 +92,7 @@ function EvaluationCard({ evaluation, candidateName, jobTitle }) {
       <div className="evaluation-heading">
         <div>
           <p className="eyebrow">CANDIDATE EVALUATION</p>
-          <h4>{candidateName} <span>for</span> {jobTitle}</h4>
+          <h4>{candidateName} <span> for </span> {jobTitle}</h4>
         </div>
         <div className="score-badge"><strong>{evaluation.skill_match_score}%</strong><span>skill match</span></div>
       </div>
@@ -164,8 +162,7 @@ function MessageCards({ cards, candidateNames, jobNames }) {
   );
 }
 
-function ChatPanel({ candidates, jobs, onChatReply }) {
-  const [conversationId, setConversationId] = useState(() => localStorage.getItem(CONVERSATION_KEY));
+function ChatPanel({ candidates, jobs, conversationId, onConversationChange, onChatReply }) {
   const [messages, setMessages] = useState([]);
   const [message, setMessage] = useState('');
   const [thinking, setThinking] = useState(false);
@@ -191,11 +188,11 @@ function ChatPanel({ candidates, jobs, onChatReply }) {
 
   useEffect(() => {
     if (conversationId) loadConversation(conversationId);
+    else setMessages([]);
   }, [conversationId]);
 
   function startNewChat() {
-    localStorage.removeItem(CONVERSATION_KEY);
-    setConversationId(null);
+    onConversationChange(null);
     setMessages([]);
     setMessage('');
     setError('');
@@ -212,14 +209,8 @@ function ChatPanel({ candidates, jobs, onChatReply }) {
       const result = await api.sendChat(conversationId, typedMessage);
       if (result.conversationId) {
         const id = String(result.conversationId);
-        localStorage.setItem(CONVERSATION_KEY, id);
-        setConversationId(id);
-        try {
-          const conversation = await api.getConversation(id);
-          setMessages(Array.isArray(conversation.messages) ? conversation.messages : []);
-        } catch (historyError) {
-          setError(`Your message was sent, but chat history could not be loaded: ${historyError.message}`);
-        }
+        if (id === String(conversationId)) await loadConversation(id);
+        else onConversationChange(id);
       }
 
       if (result.error) {

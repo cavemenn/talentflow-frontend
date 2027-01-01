@@ -47,6 +47,7 @@ export const api = {
     job_id: Number(jobId),
   })),
   getConversation: (conversationId) => request(`/api/conversations/${conversationId}`),
+  getConversations: () => request('/api/conversations'),
   getRecommendations: () => request('/api/recommendations'),
   createRecommendation: (data) => request('/api/recommendations', sendJson('POST', data)),
   getApprovals: () => request('/approvals'),
